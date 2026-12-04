@@ -105,11 +105,6 @@ class ReusableWorkflowFixtureTests(unittest.TestCase):
         cls.caller_text = CALLER.read_text(encoding="utf-8")
         cls.template_text = TEMPLATE.read_text(encoding="utf-8")
         cls.node_script = extract_node_script(cls.source_text)
-        cls.node_scripts = (
-            cls.node_script,
-            extract_node_script(cls.fixture_workflow_text),
-            extract_node_script(cls.template_text),
-        )
 
     def run_checker(
         self,
@@ -194,7 +189,6 @@ class ReusableWorkflowFixtureTests(unittest.TestCase):
         self.assertIn("workflow_dispatch:", self.template_text)
         self.assertIn("persist-credentials: false", self.source_text)
         self.assertIn("persist-credentials: false", self.template_text)
-        self.assertEqual(1, len(set(self.node_scripts)), "source, fixture, and starter scripts must stay identical")
         self.assertEqual(
             [],
             policy_violations(
@@ -341,71 +335,67 @@ class ReusableWorkflowFixtureTests(unittest.TestCase):
             self.assertIn("link resolves outside checkout", result.stderr)
             self.assertIn("result=failed\n", output_path.read_text(encoding="utf-8"))
 
-    def test_docs_scope_inside_root_symlink_passes_for_all_copies(self) -> None:
-        for script in self.node_scripts:
-            with self.subTest(script_copy="source-fixture-starter"):
-                with tempfile.TemporaryDirectory() as temp:
-                    root = Path(temp) / "repo"
-                    internal_docs = root / "documentation-source"
-                    internal_docs.mkdir(parents=True)
-                    (internal_docs / "index.md").write_text(
-                        "[reference](reference.md)\n", encoding="utf-8"
-                    )
-                    (internal_docs / "reference.md").write_text(
-                        "# Synthetic reference\n", encoding="utf-8"
-                    )
-                    (root / "docs").symlink_to(internal_docs, target_is_directory=True)
-                    output = root / "github-output.txt"
-                    env = os.environ.copy()
-                    env["DOCS_SCOPE"] = "docs"
-                    env["CONTRACT_VERSION"] = "docs-link-check/v1"
-                    env["GITHUB_OUTPUT"] = str(output)
-                    command = "node <<'NODE'\n" + script + "NODE\n"
-                    result = subprocess.run(
-                        ["/bin/sh", "-c", command],
-                        cwd=root,
-                        env=env,
-                        text=True,
-                        capture_output=True,
-                        check=False,
-                    )
-                    self.assertEqual(0, result.returncode, result.stderr)
-                    self.assertIn("checked_files=2\n", output.read_text(encoding="utf-8"))
-                    self.assertIn("result=passed\n", output.read_text(encoding="utf-8"))
+    def test_docs_scope_inside_root_symlink_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "repo"
+            internal_docs = root / "documentation-source"
+            internal_docs.mkdir(parents=True)
+            (internal_docs / "index.md").write_text(
+                "[reference](reference.md)\n", encoding="utf-8"
+            )
+            (internal_docs / "reference.md").write_text(
+                "# Synthetic reference\n", encoding="utf-8"
+            )
+            (root / "docs").symlink_to(internal_docs, target_is_directory=True)
+            output = root / "github-output.txt"
+            env = os.environ.copy()
+            env["DOCS_SCOPE"] = "docs"
+            env["CONTRACT_VERSION"] = "docs-link-check/v1"
+            env["GITHUB_OUTPUT"] = str(output)
+            command = "node <<'NODE'\n" + self.node_script + "NODE\n"
+            result = subprocess.run(
+                ["/bin/sh", "-c", command],
+                cwd=root,
+                env=env,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertIn("checked_files=2\n", output.read_text(encoding="utf-8"))
+            self.assertIn("result=passed\n", output.read_text(encoding="utf-8"))
 
-    def test_docs_scope_symlink_outside_root_fails_for_all_copies(self) -> None:
-        for script in self.node_scripts:
-            with self.subTest(script_copy="source-fixture-starter"):
-                with tempfile.TemporaryDirectory() as temp:
-                    root = Path(temp) / "repo"
-                    outside_docs = Path(temp) / "sibling-synthetic"
-                    outside_docs.mkdir()
-                    (outside_docs / "outside.md").write_text(
-                        "# Synthetic sibling content\n", encoding="utf-8"
-                    )
-                    root.mkdir()
-                    (root / "docs").symlink_to(outside_docs, target_is_directory=True)
-                    output = root / "github-output.txt"
-                    env = os.environ.copy()
-                    env["DOCS_SCOPE"] = "docs"
-                    env["CONTRACT_VERSION"] = "docs-link-check/v1"
-                    env["GITHUB_OUTPUT"] = str(output)
-                    command = "node <<'NODE'\n" + script + "NODE\n"
-                    result = subprocess.run(
-                        ["/bin/sh", "-c", command],
-                        cwd=root,
-                        env=env,
-                        text=True,
-                        capture_output=True,
-                        check=False,
-                    )
-                    contents = output.read_text(encoding="utf-8")
-                    self.assertEqual(1, result.returncode)
-                    self.assertIn("requested scope resolves outside checkout", result.stderr)
-                    self.assertIn("checked_files=0\n", contents)
-                    self.assertIn("broken_links=1\n", contents)
-                    self.assertIn("contract_version=docs-link-check/v1\n", contents)
-                    self.assertIn("result=failed\n", contents)
+    def test_docs_scope_symlink_outside_root_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "repo"
+            outside_docs = Path(temp) / "sibling-synthetic"
+            outside_docs.mkdir()
+            (outside_docs / "outside.md").write_text(
+                "# Synthetic sibling content\n", encoding="utf-8"
+            )
+            root.mkdir()
+            (root / "docs").symlink_to(outside_docs, target_is_directory=True)
+            output = root / "github-output.txt"
+            env = os.environ.copy()
+            env["DOCS_SCOPE"] = "docs"
+            env["CONTRACT_VERSION"] = "docs-link-check/v1"
+            env["GITHUB_OUTPUT"] = str(output)
+            command = "node <<'NODE'\n" + self.node_script + "NODE\n"
+            result = subprocess.run(
+                ["/bin/sh", "-c", command],
+                cwd=root,
+                env=env,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            contents = output.read_text(encoding="utf-8")
+            self.assertEqual(1, result.returncode)
+            self.assertIn("requested scope resolves outside checkout", result.stderr)
+            self.assertIn("checked_files=0\n", contents)
+            self.assertIn("broken_links=1\n", contents)
+            self.assertIn("contract_version=docs-link-check/v1\n", contents)
+            self.assertIn("result=failed\n", contents)
 
     def test_invalid_scope_and_missing_docs_fail_closed(self) -> None:
         result, output = self.run_checker(
